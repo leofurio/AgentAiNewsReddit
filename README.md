@@ -11,7 +11,7 @@ Python con la **sola libreria standard** (nessun `pip install`) + una dashboard 
 
 ## Come funziona
 
-1. **Prezzi**: scarica le chiusure degli ultimi 3 mesi e aggiorna la pagella delle previsioni passate.
+1. **Prezzi**: scarica le chiusure dell'ultimo anno e aggiorna la pagella delle previsioni passate.
 2. **News**: scarica i feed attivi, scarta le notizie più vecchie di 72 ore, mescola e toglie i doppioni.
 3. **Estrattore**: un agente sceglie le notizie rilevanti e riassume il contesto.
 4. **Panel**: ogni agente riceve notizie con data e riassunto, più l'andamento a 1, 5 e 20 sedute,

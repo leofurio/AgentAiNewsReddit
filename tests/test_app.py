@@ -6,6 +6,7 @@ import os
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from http.server import ThreadingHTTPServer
 from unittest import mock
@@ -98,6 +99,17 @@ class Pipeline(Base):
         self.assertIn("tetto", self.core.do_run())
         self.assertEqual(len(self.net.models), 4)
 
+    def test_risposta_bloccata_rispetta_il_tempo_totale(self):
+        class Stalled:
+            __enter__ = lambda s: s
+            __exit__ = lambda s, *a: None
+            read = lambda s: time.sleep(20)
+        self.core._deadline[0] = time.monotonic() + 5.2
+        start = time.monotonic()
+        with mock.patch("urllib.request.urlopen", lambda *a, **k: Stalled()), self.assertRaises(TimeoutError):
+            self.core._post_llm({})
+        self.assertLess(time.monotonic() - start, 7)
+
     def test_avviso_quando_cambia(self):
         self.core.do_run()
         self.assertEqual(self.core.store.last("alerts", 9), [])
@@ -166,6 +178,12 @@ class Scorecard(Base):
         self.assertEqual(t["total"], {"n": 2, "neutral": 1, "hit": 50.0, "always_up": 100.0, "avg_ret": 0.0, "avg_up": 10.0})
         self.assertEqual(t["agents"]["b"], {"n": 0, "neutral": 3})
         self.assertEqual(p.scorecard(recs)["horizons"]["5"]["total"]["n"], 0)
+
+    def test_prezzi_che_non_coprono_la_partenza(self):
+        rec = {"items": [{"asset": "X", "symbol": "X", "direction": "up", "entry": 100,
+                          "base_date": "2026-01-01", "agents": {}, "results": {}}]}
+        self.assertFalse(self.core._prices.evaluate(rec, {"X": [["2026-10-01", 200], ["2026-10-02", 210]]}))
+        self.assertEqual(rec["items"][0]["results"], {})
 
     def test_verifica_nei_giorni_dopo(self):
         clock = lambda: self.net.now

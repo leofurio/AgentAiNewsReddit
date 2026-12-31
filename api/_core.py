@@ -532,19 +532,25 @@ def _post_llm(body):
             "HTTP-Referer": os.environ.get("OPENROUTER_REFERER", "http://localhost:%d" % PORT),
             "X-Title": "AgentAiNewsReddit",
         })
-    end = time.monotonic() + seconds
-    with urllib.request.urlopen(req, timeout=seconds, context=ssl.create_default_context()) as resp:
-        # OpenRouter manda spazi per tenere viva la connessione, quindi il timeout del
-        # socket da solo non scatterebbe mai: controlliamo noi il tempo totale.
-        chunks = []
-        while True:
-            chunk = resp.read1(65536)
-            if not chunk:
-                break
-            chunks.append(chunk)
-            if time.monotonic() > end:
-                raise TimeoutError(f"nessuna risposta completa in {int(seconds)} s")
-    return json.loads(b"".join(chunks).decode("utf-8", "replace"))
+    # Il timeout del socket vale per ogni singola lettura, e OpenRouter manda spazi per tenere
+    # viva la connessione: per rispettare il tempo totale si aspetta un thread a parte.
+    box = {}
+
+    def work():
+        try:
+            with urllib.request.urlopen(req, timeout=seconds, context=ssl.create_default_context()) as resp:
+                box["raw"] = resp.read()
+        except Exception as e:
+            box["error"] = e
+
+    t = threading.Thread(target=work, daemon=True)
+    t.start()
+    t.join(seconds)
+    if "error" in box:
+        raise box["error"]
+    if "raw" not in box:
+        raise TimeoutError(f"nessuna risposta completa in {int(seconds)} s")
+    return json.loads(box["raw"].decode("utf-8", "replace"))
 
 
 def call_openrouter(model, system_prompt, user_prompt, temperature=0.4, max_tokens=4000):

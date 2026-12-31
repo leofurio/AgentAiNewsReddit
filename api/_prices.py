@@ -49,7 +49,7 @@ def fetch_price(symbol):
     last = None
     for host in ("query1", "query2"):
         url = (f"https://{host}.finance.yahoo.com/v8/finance/chart/"
-               f"{urllib.parse.quote(symbol, safe='')}?range=3mo&interval=1d")
+               f"{urllib.parse.quote(symbol, safe='')}?range=1y&interval=1d")
         try:
             req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "application/json"})
             with urllib.request.urlopen(req, timeout=8) as resp:
@@ -134,7 +134,10 @@ def evaluate(record, bars_by_symbol):
     """Aggiunge i risultati ormai noti. True se il record e' cambiato."""
     changed = False
     for it in record["items"]:
-        later = [b for b in bars_by_symbol.get(it["symbol"], []) if b[0] > it["base_date"]]
+        bars = bars_by_symbol.get(it["symbol"], [])
+        if not bars or bars[0][0] > it["base_date"]:
+            continue   # i prezzi non coprono la partenza: la "prima" chiusura sarebbe sbagliata
+        later = [b for b in bars if b[0] > it["base_date"]]
         for h in HORIZONS:
             if str(h) not in it["results"] and len(later) >= h:
                 date, close = later[h - 1]
