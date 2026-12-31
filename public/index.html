@@ -25,7 +25,7 @@
     </div>
     <div>
       <h1>Agent<span>AI</span> <span class="sub-brand">News→Market</span></h1>
-      <p class="tagline">Agenti OpenRouter leggono news da CNBC, Bloomberg, Reddit e altre fonti e stimano rialzi e ribassi</p>
+      <p class="tagline">Agenti AI leggono le news finanziarie, stimano rialzi e ribassi e vengono verificati sui prezzi reali</p>
     </div>
   </div>
 
@@ -38,6 +38,8 @@
       <span id="lastRun">Ultima: —</span>
       <span class="divider">·</span>
       <span id="nextRun">Prossima: —</span>
+      <span class="divider">·</span>
+      <span id="callsToday"></span>
     </div>
     <div class="controls">
       <button id="runNowBtn" class="btn btn-primary">▶ Analizza ora</button>
@@ -47,7 +49,7 @@
   <div class="head-progress"><div id="headProgress"></div></div>
 </header>
 
-<div id="banner" class="banner hidden"></div>
+<div id="banner" class="banner hidden" role="status"></div>
 
 <main>
   <!-- HERO sentiment -->
@@ -85,6 +87,23 @@
       <p>Nessuna analisi ancora.</p>
       <small>Premi <b>“Analizza ora”</b> o aspetta il ciclo automatico.</small>
     </div>
+  </section>
+
+  <section class="panel">
+    <div class="panel-head">
+      <h2><span class="ico">✅</span> Pagella delle previsioni</h2>
+      <span class="badge-count" id="scoreDays"></span>
+    </div>
+    <p class="muted note">Conta la prima analisi di ogni giorno, confrontata con le chiusure reali. Gli agenti sono utili
+      solo se battono la colonna "sempre rialzo". Il rendimento è quello di chi segue il segnale, senza costi.</p>
+    <div id="scoreTables"></div>
+    <div id="scoreEmpty" class="empty"><p>Ancora nessuna previsione verificata.</p>
+      <small>I primi risultati arrivano con l'analisi successiva alla prossima chiusura di borsa.</small></div>
+  </section>
+
+  <section class="panel">
+    <div class="panel-head"><h2><span class="ico">🔔</span> Cambi di consenso</h2></div>
+    <ul id="alertsList" class="rel-list alerts"></ul>
   </section>
 
   <div class="two-col">
@@ -129,7 +148,7 @@
     <div class="modal-body">
       <div class="row">
         <label>Intervallo (minuti)
-          <input id="interval" type="number" min="1" value="5">
+          <input id="interval" type="number" min="1" value="180">
         </label>
         <label>News per fonte
           <input id="newsLimit" type="number" min="3" max="50" value="12">
@@ -138,26 +157,29 @@
 
       <label class="check">
         <input id="autoRun" type="checkbox" checked>
-        <span>Analisi automatica ogni intervallo</span>
+        <span>Analisi automatica (su Vercel: una al giorno, dal lunedì al venerdì)</span>
       </label>
 
-      <label>Fonti news (feed RSS/Atom o Reddit)
+      <label>Fonti news (feed RSS/Atom)
         <div id="sourcesList" class="src-list"></div>
         <div class="src-add">
           <input id="newSrcName" type="text" placeholder="Nome (es. Reuters)">
           <input id="newSrcUrl" type="text" placeholder="https://…/feed.rss">
           <button id="addSrcBtn" type="button" class="btn">+ Aggiungi</button>
         </div>
-        <small>Spunta le fonti da leggere. Le tue scelte vengono salvate nel browser e non si perdono al riavvio.</small>
+        <small>Spunta le fonti da leggere.</small>
       </label>
 
       <label>Asset / indici da valutare (uno per riga)
         <textarea id="assets" rows="6"></textarea>
+        <small>Per un titolo non riconosciuto scrivi <code>Nome | SIMBOLO</code> con il simbolo di Yahoo Finance, es. <code>Amplifon | AMP.MI</code>.</small>
       </label>
+
+      <button id="itStocksBtn" type="button" class="btn spaced">+ Azioni italiane principali</button>
 
       <label>Agenti (JSON): nome, model (vuoto = default), persona
         <textarea id="agents" rows="8" class="mono"></textarea>
-        <small>Ogni agente è una voce del panel. Il modello è quello impostato dall'amministratore.</small>
+        <small>Ogni agente è una voce del panel. Se <code>model</code> è vuoto usa quello predefinito.</small>
       </label>
 
       <div id="settingsError" class="form-error hidden"></div>
@@ -167,6 +189,24 @@
       <button id="cancelSettings" class="btn">Annulla</button>
     </div>
   </div>
+</div>
+
+<!-- Password -->
+<div id="pwModal" class="modal hidden">
+  <form id="pwForm" class="modal-card small">
+    <div class="modal-head"><h2>🔒 Password</h2></div>
+    <div class="modal-body">
+      <label>Serve per lanciare analisi e cambiare impostazioni
+        <input id="pwInput" type="password" autocomplete="current-password">
+        <small>È quella impostata in <code>ADMIN_PASSWORD</code>. Resta salvata in questo browser.</small>
+      </label>
+      <div id="pwError" class="form-error hidden"></div>
+    </div>
+    <div class="modal-foot">
+      <button type="submit" class="btn btn-primary">Continua</button>
+      <button id="pwCancel" type="button" class="btn">Annulla</button>
+    </div>
+  </form>
 </div>
 
 <script src="/app.js"></script>
