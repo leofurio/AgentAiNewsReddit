@@ -1,180 +1,94 @@
 # AgentAiNewsReddit 📈🧠
 
-Sito web che legge in tempo reale le **news finanziarie e di attualità** da più fonti
-(CNBC, Bloomberg, Yahoo Finance, ZeroHedge, Reddit e altre) ogni N minuti e le passa a un
-**panel di agenti OpenRouter** che esprimono un giudizio direzionale
-(**rialzo / ribasso / neutro**) su indici e azioni di borsa, con una forza di consenso.
+Dashboard che legge le **news finanziarie** da più fonti, le passa a un **panel di agenti AI**
+(via OpenRouter) che stimano **rialzo / ribasso / neutro** per indici, materie prime, cripto e
+azioni italiane, e poi **verifica le previsioni sui prezzi reali**.
 
-> ⚠️ **Strumento a scopo di studio.** Le previsioni sono generate da modelli linguistici
-> su titoli di news e **NON costituiscono consulenza finanziaria**. Nessuna garanzia di accuratezza.
+> ⚠️ **Strumento a scopo di studio.** Le previsioni sono generate da modelli linguistici e
+> **NON costituiscono consulenza finanziaria**. Nessuna garanzia di accuratezza.
 
-Tutto in **Python con la sola libreria standard** (nessun `pip install`) + una dashboard web.
-
----
+Python con la **sola libreria standard** (nessun `pip install`) + una dashboard web.
 
 ## Come funziona
 
-1. **Fetch multi-fonte** — il backend scarica i titoli da tutte le fonti attive (feed RSS/Atom
-   o Reddit). Passando dal backend si evitano problemi di CORS e di User-Agent.
-2. **Unione + deduplica** — i titoli delle varie testate vengono mescolati (round-robin) e
-   deduplicati per titolo; ognuno resta taggato con la sua testata di origine.
-3. **Agente estrattore** — un primo agente filtra solo le notizie rilevanti per i mercati e
-   produce un breve riassunto del contesto macro.
-4. **Panel di analisti** — più agenti (con persona e/o modello diversi) votano `up/down/neutral`
-   con una confidenza per ciascun asset.
-5. **Consenso** — il backend aggrega i voti (pesati per confidenza) in un verdetto per asset e
-   in un **bias di mercato aggregato** (risk-on / risk-off / misto).
-6. Si ripete automaticamente ogni **5 minuti** (configurabile). Lo storico viene salvato per
-   poterlo studiare nel tempo.
+1. **Prezzi**: scarica le chiusure degli ultimi 3 mesi e aggiorna la pagella delle previsioni passate.
+2. **News**: scarica i feed attivi, scarta le notizie più vecchie di 72 ore, mescola e toglie i doppioni.
+3. **Estrattore**: un agente sceglie le notizie rilevanti e riassume il contesto.
+4. **Panel**: ogni agente riceve notizie con data e riassunto, più l'andamento a 1, 5 e 20 sedute,
+   e vota ogni asset con una confidenza.
+5. **Consenso**: media di direzione × confidenza su tutti i votanti. 100% vuol dire tutti
+   d'accordo e sicuri; i neutrali lo abbassano. Sotto il 15% il verdetto è neutro.
+6. **Bias di mercato**: risk-on / risk-off calcolato solo su indici e azioni.
+7. **Avvisi**: ogni cambio di consenso viene registrato e, se vuoi, mandato su Telegram.
 
----
+### Pagella
 
-## Requisiti
+Conta la **prima analisi di ogni giorno** (UTC). Il prezzo di partenza è l'ultimo noto al momento
+dell'analisi; il risultato è la chiusura dopo **1 e 5 sedute**. Le previsioni neutre non sono
+scommesse e non entrano nella percentuale. La colonna "sempre rialzo" è il termine di paragone:
+se gli agenti non la battono, non aggiungono nulla. Sotto le 30 previsioni compare "pochi dati";
+inoltre asset simili si muovono insieme, quindi servono comunque molti giorni.
 
-- **Python 3** (testato su 3.14). Nessuna libreria esterna: solo standard library.
-- Una **API key OpenRouter** → https://openrouter.ai/keys
+## 🚀 Deploy su Vercel
 
-## Avvio
+1. **Importa il repo** su [vercel.com](https://vercel.com).
+2. **Database**: installa [Upstash Redis](https://vercel.com/marketplace/upstash/upstash-kv) (piano
+   gratuito) e collegalo al progetto. Crea da solo `KV_REST_API_URL` e `KV_REST_API_TOKEN`.
+   Senza, l'app funziona ma storico, avvisi e pagella si perdono.
+3. In **Settings → Environment Variables** imposta `OPENROUTER_API_KEY`, `ADMIN_PASSWORD` e `CRON_SECRET`.
+4. **Ripubblica** (le variabili valgono solo dal deploy successivo), poi premi **▶ Analizza ora**.
 
-Doppio click su **`start.bat`**, oppure da terminale:
+L'analisi automatica parte dal lunedì al venerdì fra le 06:00 e le 06:59 UTC (`vercel.json`): il piano
+Hobby consente al massimo un'esecuzione al giorno. Le anteprime di Vercel usano dati separati.
+
+## Avvio in locale
 
 ```powershell
-python server.py
+$env:OPENROUTER_API_KEY="sk-or-v1-..."
+python server.py        # oppure doppio click su start.bat
 ```
 
-Imposta prima la chiave (e, volendo, il modello) come variabile d'ambiente:
-
-```powershell
-$env:OPENROUTER_API_KEY="sk-or-v1-..."   # PowerShell
-$env:OPENROUTER_MODEL="openai/gpt-4o-mini"
-python server.py
-```
-
-Poi apri **http://localhost:8765** nel browser e premi **▶ Analizza ora**
-(oppure aspetta il ciclo automatico). Le fonti e gli asset si personalizzano da
-**⚙ Impostazioni** e restano salvati nel browser.
-
----
-
-## Configurazione (⚙ Impostazioni)
-
-> 🔑 **Chiave** e **modello** NON sono nelle impostazioni: si configurano **solo** tramite
-> variabili d'ambiente (`OPENROUTER_API_KEY`, `OPENROUTER_MODEL`). Vedi sopra.
-
-| Campo | Significato |
-|-------|-------------|
-| **Intervallo** | minuti tra un'analisi e l'altra (default 5) |
-| **News per fonte** | quanti titoli leggere da ciascuna fonte (tetto totale 70 per contenere i token) |
-| **Fonti news** | checklist di feed (RSS/Atom o Reddit): spunta quelle da usare, aggiungi/rimuovi a piacere |
-| **Asset / indici** | uno per riga (es. `S&P 500`, `FTSE MIB`, `Bitcoin`, `Intesa Sanpaolo`…) |
-| **Agenti** | lista JSON: ogni agente ha `name`, `persona` (il modello è quello da ENV) |
-
-> 💾 **Le impostazioni (fonti, asset, agenti, intervallo) vengono salvate nel tuo browser**
-> (`localStorage`) e inviate al backend a ogni analisi: **non si perdono al riavvio**, anche su
-> Vercel dove lo storage del server è effimero. (Sono per-browser; non sincronizzate fra dispositivi.)
-
-### Fonti incluse (testate e funzionanti)
-
-**Attive di default:** Reddit r/worldnews · CNBC Markets · CNBC Economy · Bloomberg Markets ·
-Yahoo Finance · ZeroHedge.
-
-**Disponibili (attivabili con un click):** MarketWatch · WSJ Markets · WSJ World · BBC Business ·
-The Guardian Business · NYT Business · Investing.com · FT · ForexLive · CoinDesk · CNBC World ·
-Reddit r/economics.
-
-Per aggiungere una fonte basta incollare l'URL di un feed RSS/Atom nelle impostazioni.
-Reddit `.json` viene provato per primo e, se bloccato (403), ripiega automaticamente sul feed RSS.
-
-### Agenti — esempio con modelli diversi
-
-Puoi mettere modelli diversi per "far discutere" più AI sullo stesso set di news:
-
-```json
-[
-  {"name": "Macro Strategist",   "model": "anthropic/claude-3.5-haiku", "persona": "Analista macroeconomico: tassi, inflazione, banche centrali."},
-  {"name": "Geopolitics & Risk", "model": "openai/gpt-4o-mini",         "persona": "Esperto di rischio geopolitico: conflitti, energia, sanzioni."},
-  {"name": "Contrarian Trader",  "model": "",                           "persona": "Trader contrarian: cerca overreaction e mean-reversion."}
-]
-```
-
----
-
-## Struttura dei file
-
-```
-api/_core.py         logica condivisa: config + fetch multi-fonte + OpenRouter + pipeline agenti
-api/_handler.py      base comune per le funzioni serverless
-api/state.py         GET  /api/state     (stato corrente)
-api/run-now.py       POST /api/run-now   (esegue un'analisi e restituisce il risultato)
-api/config.py        POST /api/config    (aggiorna le impostazioni)
-api/history.py       GET  /api/history   (storico)
-api/cron.py          GET  /api/cron      (innescata da Vercel Cron)
-server.py            server locale standalone (HTTP + scheduler) attorno a api/_core.py
-vercel.json          configurazione deploy Vercel (routing + cron + maxDuration)
-requirements.txt     vuoto: solo standard library
-public/index.html    dashboard
-public/style.css
-public/app.js
-data/config.json     impostazioni salvate in locale (contiene la API key)
-data/latest.json     ultima analisi
-data/history.jsonl   storico (una riga per run)
-start.bat            avvio rapido su Windows
-```
-
-> 🔒 La cartella `data/` è in `.gitignore`: **la tua API key non finisce mai su Git/GitHub.**
+Poi apri **http://localhost:8765**. I dati restano nella cartella `data/`, esclusa da Git.
+Il server risponde solo a questo computer; con `HOST=0.0.0.0` si vede anche dalla rete, ma
+analisi e impostazioni da altri dispositivi richiedono `ADMIN_PASSWORD`.
 
 ## Variabili d'ambiente
 
 | Variabile | Significato |
 |-----------|-------------|
-| `OPENROUTER_API_KEY` | la tua chiave OpenRouter (consigliata su Vercel) |
-| `OPENROUTER_MODEL` | modello di default, es. `openai/gpt-4o-mini`, `anthropic/claude-3.5-haiku` (alias: `DEFAULT_MODEL`). Se impostata, il modello è **bloccato**: non è modificabile dalle impostazioni della UI |
-| `PORT` | porta del server locale (default `8765`) |
-| `DATA_DIR` | cartella dati (default: `data/` in locale, `/tmp/agentnews` su Vercel) |
-| `LLM_TIMEOUT` | timeout per singola chiamata al modello in secondi (default `90` locale, `55` su serverless) |
-| `HTTP_TIMEOUT` | timeout per il fetch di ogni fonte (default `25` locale, `8` su serverless) |
-| `LLM_ATTEMPTS` | tentativi per chiamata al modello (default `2` locale, `1` su serverless) |
-| `LONG_RUN_NOTICE` | soglia in secondi dopo cui scrivere nei log che l'analisi sta andando lunga; non interrompe gli agenti (default `0` locale, `35` su serverless) |
-| `OPENROUTER_REFERER` | header `HTTP-Referer` inviato a OpenRouter (default `http://localhost:PORT`) |
+| `OPENROUTER_API_KEY` | chiave OpenRouter |
+| `ADMIN_PASSWORD` | password per analisi e impostazioni. Su Vercel, se manca, queste azioni restano bloccate |
+| `CRON_SECRET` | segreto (almeno 16 lettere e numeri) con cui Vercel lancia l'analisi giornaliera |
+| `KV_REST_API_URL`, `KV_REST_API_TOKEN` | database Upstash Redis |
+| `OPENROUTER_MODEL` | modello principale. Se è gratuito (`:free`) ogni agente parte da un modello diverso; se è a pagamento lo usano tutti |
+| `FALLBACK_MODELS` | modelli di riserva, separati da virgola, usati se il principale non risponde o è stato ritirato |
+| `MAX_LLM_CALLS_PER_DAY` | tetto giornaliero di chiamate ai modelli (default `45`; un'analisi con 3 agenti ne usa almeno 4) |
+| `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | facoltative: avvisi su Telegram quando cambia il consenso |
+| `LLM_TIMEOUT`, `HTTP_TIMEOUT`, `RUN_BUDGET` | tempi massimi in secondi per chiamata, per fonte e per l'intera analisi |
+| `PORT`, `HOST`, `DATA_DIR` | server locale |
 
----
+## Impostazioni (⚙)
 
-## 🚀 Deploy su Vercel
+- **Asset**: uno per riga. I più comuni sono riconosciuti; per gli altri scrivi `Nome | SIMBOLO`
+  con il simbolo di Yahoo Finance, es. `Amplifon | AMP.MI`.
+- **Fonti**: qualsiasi feed RSS/Atom. Reddit non è più incluso: ha chiuso i feed a novembre 2026.
+- **Agenti**: lista JSON con `name`, `persona` e, se vuoi, `model`.
 
-L'app gira su Vercel come **funzioni serverless Python** (cartella `api/`) + dashboard statica
-(cartella `public/`). Nessuna dipendenza da installare: solo standard library.
+## File
 
-1. **Importa il repo** su [vercel.com](https://vercel.com) (New Project → importa questo repository).
-2. In **Settings → Environment Variables** imposta almeno:
-   - `OPENROUTER_API_KEY` = la tua chiave OpenRouter
-   - `OPENROUTER_MODEL` = il modello, es. `openai/gpt-4o-mini` (il **model in ENV**)
-3. **Deploy.** Apri l'URL del progetto e premi **▶ Analizza ora**.
+```
+api/_core.py      analisi: news, modelli, consenso, avvisi
+api/_prices.py    prezzi e pagella
+api/_store.py     archivio: Upstash Redis oppure file locali
+api/_handler.py   rotte e controllo degli accessi
+api/*.py          una funzione Vercel per rotta
+server.py         server locale con analisi periodica
+public/           dashboard
+tests/            python -m unittest discover tests
+```
 
-### Come funziona su Vercel (differenze dal locale)
+## Limiti noti
 
-- **Niente scheduler in background**: su serverless i thread non sopravvivono alla richiesta.
-  L'analisi gira in modo **sincrono** quando premi *Analizza ora* (`/api/run-now`) e il risultato
-  torna direttamente nella risposta, così la dashboard si aggiorna subito.
-- **Analisi periodica** via **Vercel Cron** (`/api/cron`, configurata in `vercel.json`).
-  Il default è **una volta al giorno** (`0 6 * * *`) perché il piano **Hobby** permette solo cron
-  giornalieri; con il piano **Pro** puoi aumentare la frequenza (es. `0 */6 * * *`).
-  In ogni caso puoi sempre lanciare l'analisi a mano dal pulsante.
-- **Persistenza effimera**: lo stato va in `/tmp` (perso ai cold start e non condiviso fra istanze).
-  Per questo la configurazione va messa nelle **variabili d'ambiente**, non solo nelle impostazioni UI.
-  La dashboard tiene una copia dell'**ultima analisi** (risultati e **log del motore**) nel browser
-  (`localStorage`), così resta visibile anche se un polling cade su un'istanza "fredda" senza dati.
-- **Timeout**: ogni analisi deve stare nel timeout della funzione (`maxDuration: 60` in `vercel.json`,
-  il massimo sul piano Hobby). Per starci, su serverless l'app **scarica le fonti e interroga gli
-  agenti in parallelo**, riduce i tentativi su serverless e, se l'analisi va lunga, scrive
-  un avviso nei log (`LONG_RUN_NOTICE`) ma continua ad attendere gli agenti gia' avviati.
-  Resta comunque valido il limite esterno della piattaforma (`maxDuration` in `vercel.json`):
-  per il massimo della resa usa **modelli veloci** (mini/flash/haiku) e **pochi agenti/asset**.
-  Su piano **Pro** puoi alzare `maxDuration` e i timeout per analisi piu' ricche.
-
-## Note
-
-- I costi dipendono dal modello scelto su OpenRouter: con modelli "mini"/"flash" o `:free`
-  il costo per ciclo è molto basso o nullo.
-- Se una **fonte** è irraggiungibile (es. rate limit) viene saltata e le altre continuano.
-- Se un **agente** fallisce (modello inesistente, errore API) viene saltato e lo vedi nel log;
-  gli altri completano comunque l'analisi.
+- I prezzi vengono da un'interfaccia **non ufficiale** di Yahoo Finance, per uso personale: può
+  cambiare o limitare le richieste. Se un prezzo manca, quell'asset non entra nella pagella.
+- I modelli gratuiti cambiano spesso: se smettono di rispondere aggiorna `FALLBACK_MODELS`.

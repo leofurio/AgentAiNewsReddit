@@ -288,3 +288,38 @@ footer{padding:20px 28px; color:var(--muted); font-size:12px; border-top:1px sol
 .check input{width:auto; margin-top:0}
 .modal-foot{display:flex; gap:11px; justify-content:flex-end; padding:16px 22px; border-top:1px solid var(--border)}
 .form-error{background:var(--down-soft); border:1px solid rgba(251,85,119,.4); color:#ffb3c4; padding:9px 13px; border-radius:10px; font-size:12.5px}
+
+/* ---------- PREZZI, PAGELLA, AVVISI ---------- */
+.muted{color:var(--muted)}
+.note{margin:-6px 0 14px; font-size:12.5px}
+.spaced{margin-bottom:16px}
+.modal-card.small{width:min(420px,100%)}
+.price-row{display:flex; justify-content:space-between; align-items:baseline; gap:8px; margin-top:12px; font-size:11.5px; color:var(--muted)}
+.price-row b{color:var(--txt); font-size:14px}
+.price-row small{font-weight:400; color:var(--faint)}
+.chart{position:relative; height:56px; margin-top:6px; border-radius:6px; touch-action:pan-y}
+.chart:focus-visible{outline:2px solid var(--cyan); outline-offset:2px}
+.chart svg{width:100%; height:100%; display:block}
+.chart polyline{fill:none; stroke:var(--cyan); stroke-width:2; stroke-linejoin:round; stroke-linecap:round; vector-effect:non-scaling-stroke}
+.chart .cross{stroke:var(--muted); stroke-width:1; vector-effect:non-scaling-stroke; visibility:hidden}
+.chart.on .cross{visibility:visible}
+.chart-tip{position:absolute; right:0; top:-4px; padding:2px 8px; border-radius:7px; background:var(--solid);
+  border:1px solid var(--border-strong); font-size:11px; color:var(--txt); visibility:hidden; pointer-events:none}
+.chart.on .chart-tip{visibility:visible}
+.chart-none{margin-top:12px; font-size:11.5px; color:var(--faint)}
+button.toggle-bd{background:none; border:none; padding:0; font-family:inherit}
+.closes{width:100%; font-size:11.5px; color:var(--muted); border-collapse:collapse; font-variant-numeric:tabular-nums}
+.closes caption{text-align:left; font-weight:600; color:var(--txt); padding:4px 0}
+.closes td:last-child{text-align:right}
+.score h3{font-size:13.5px; margin:14px 0 8px}
+.table-wrap{overflow-x:auto}
+.score table{width:100%; border-collapse:collapse; font-size:12.5px; font-variant-numeric:tabular-nums}
+.score th{font-size:11px; font-weight:600; color:var(--muted); text-align:right; padding:6px 10px}
+.score td{padding:7px 10px; text-align:right; border-top:1px solid var(--border)}
+.score td:first-child{text-align:left}
+.score .tot td{background:rgba(255,255,255,.04)}
+.score .grp td{color:var(--faint); font-size:11px; padding-top:14px; border-top:none}
+.few{font-size:10px; color:var(--neutral); border:1px solid rgba(247,184,75,.35); border-radius:99px; padding:1px 7px; margin-left:5px; white-space:nowrap}
+.alerts{margin-top:0; max-height:260px; overflow:auto}
+.news-list time{margin-left:auto; flex:none; font-size:11px; color:var(--faint); font-variant-numeric:tabular-nums}
+@media(max-width:620px){header{position:relative} .news-list time{display:none} .head-right{align-items:flex-start} .status-times{line-height:1.8}}
