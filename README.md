@@ -16,14 +16,14 @@ Python con la **sola libreria standard** (nessun `pip install`) + una dashboard 
 3. **Estrattore**: un agente sceglie le notizie rilevanti e riassume il contesto.
 4. **Panel**: ogni agente riceve notizie con data e riassunto, più l'andamento a 1, 5 e 20 sedute,
    e vota ogni asset con una confidenza.
-5. **Consenso**: media di direzione × confidenza su tutti i votanti. 100% vuol dire tutti
-   d'accordo e sicuri; i neutrali lo abbassano. Sotto il 15% il verdetto è neutro.
+5. **Consenso**: media di direzione × confidenza su tutto il panel. 100% vuol dire tutti
+   d'accordo e sicuri; neutrali e agenti senza risposta lo abbassano. Sotto il 15% il verdetto è neutro.
 6. **Bias di mercato**: risk-on / risk-off calcolato solo su indici e azioni.
 7. **Avvisi**: ogni cambio di consenso viene registrato e, se vuoi, mandato su Telegram.
 
 ### Pagella
 
-Conta la **prima analisi di ogni giorno** (UTC). Il prezzo di partenza è l'ultimo noto al momento
+Conta la **prima analisi di ogni giorno** (UTC), o la prima completa se qualche agente non aveva risposto. Il prezzo di partenza è l'ultimo noto al momento
 dell'analisi; il risultato è la chiusura dopo **1 e 5 sedute**. Le previsioni neutre non sono
 scommesse e non entrano nella percentuale. La colonna "sempre rialzo" è il termine di paragone:
 se gli agenti non la battono, non aggiungono nulla. Sotto le 30 previsioni compare "pochi dati";

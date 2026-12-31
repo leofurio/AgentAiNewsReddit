@@ -91,8 +91,8 @@ MODEL_LOCKED = bool(os.environ.get("OPENROUTER_MODEL") or os.environ.get("DEFAUL
 # L'ultimo e' il router di OpenRouter, che sceglie da solo un modello gratuito attivo.
 FALLBACK_MODELS = [m.strip() for m in os.environ.get(
     "FALLBACK_MODELS",
-    "z-ai/glm-5.3:free,nvidia/nemotron-3.5-super-vl:free,"
-    "google/gemma-4-26b-a4b-it:free,openrouter/free").split(",") if m.strip()]
+    "particle-ai/particle-1:free,nvidia/nemotron-3.5-lightning:free,z-ai/glm-5.3:free,"
+    "meta/muse-ember-1.1:free,nvidia/nemotron-3.5-super-vl:free,openrouter/free").split(",") if m.strip()]
 
 LLM_TIMEOUT = int(os.environ.get("LLM_TIMEOUT", "75" if IS_SERVERLESS else "120"))
 HTTP_TIMEOUT = int(os.environ.get("HTTP_TIMEOUT", "8" if IS_SERVERLESS else "25"))
@@ -118,14 +118,13 @@ DEFAULT_CONFIG = {
         {"name": "CNBC Markets",       "url": "https://www.cnbc.com/id/10000664/device/rss/rss.html", "enabled": True},
         {"name": "CNBC Economy",       "url": "https://www.cnbc.com/id/20910258/device/rss/rss.html", "enabled": True},
         {"name": "Bloomberg Markets",  "url": "https://feeds.bloomberg.com/markets/news.rss", "enabled": True},
-        {"name": "Yahoo Finance",      "url": "https://finance.yahoo.com/news/rssindex", "enabled": True},
         {"name": "ZeroHedge",          "url": "https://feeds.feedburner.com/zerohedge/feed", "enabled": True},
         {"name": "WSJ Markets",        "url": "https://feeds.content.dowjones.io/public/rss/RSSMarketsMain", "enabled": True},
         {"name": "ANSA Economia",      "url": "https://www.ansa.it/sito/notizie/economia/economia_rss.xml", "enabled": True},
         {"name": "investingLive",      "url": "https://investinglive.com/feed/news/", "enabled": True},
         {"name": "ANSA Mondo",         "url": "https://www.ansa.it/sito/notizie/mondo/mondo_rss.xml", "enabled": False},
         {"name": "Il Sole 24 Ore Finanza", "url": "https://www.ilsole24ore.com/rss/finanza.xml", "enabled": False},
-        {"name": "MarketWatch Top",    "url": "https://feeds.marketwatch.com/marketwatch/topstories", "enabled": False},
+        {"name": "MarketWatch Top",    "url": "https://feeds.marketwatch.com/marketwatch/topstories", "enabled": True},
         {"name": "WSJ World",          "url": "https://feeds.content.dowjones.io/public/rss/RSSWorldNews", "enabled": False},
         {"name": "BBC Business",       "url": "https://feeds.bbci.co.uk/news/business/rss.xml", "enabled": False},
         {"name": "Guardian Business",  "url": "https://www.theguardian.com/uk/business/rss", "enabled": False},
@@ -509,7 +508,13 @@ class ModelGone(RuntimeError):
     """Il modello non esiste o nessuno lo serve piu'."""
 
 
+class DailyLimit(RuntimeError):
+    """Chiamate finite per oggi: inutile provare altri modelli."""
+
+
 _dead_models = set()       # modelli ritirati scoperti da questo processo
+_struggling = {}           # modello -> istante dell'ultimo fallimento: per un po' va in fondo
+RETRY_PAUSE = 10           # secondi di attesa prima di riprovare i modelli sovraccarichi
 _deadline = [None]         # istante (monotonic) entro cui l'analisi deve finire
 
 
@@ -523,7 +528,7 @@ def _post_llm(body):
     if seconds < 5:
         raise TimeoutError("tempo dell'analisi esaurito")
     if store.incr("llm:" + today(), 2 * 86400) > MAX_LLM_CALLS_PER_DAY:
-        raise RuntimeError(f"raggiunto il tetto di {MAX_LLM_CALLS_PER_DAY} chiamate al giorno")
+        raise DailyLimit(f"raggiunto il tetto di {MAX_LLM_CALLS_PER_DAY} chiamate al giorno")
     req = urllib.request.Request(
         OPENROUTER_URL, data=json.dumps(body).encode("utf-8"), method="POST",
         headers={
@@ -553,7 +558,7 @@ def _post_llm(body):
     return json.loads(box["raw"].decode("utf-8", "replace"))
 
 
-def call_openrouter(model, system_prompt, user_prompt, temperature=0.4, max_tokens=4000):
+def call_openrouter(model, system_prompt, user_prompt, temperature=0.4, max_tokens=6000):
     if not config.get("openrouter_api_key"):
         raise RuntimeError("OPENROUTER_API_KEY mancante")
     body = {
@@ -561,7 +566,7 @@ def call_openrouter(model, system_prompt, user_prompt, temperature=0.4, max_toke
         "messages": [{"role": "system", "content": system_prompt},
                      {"role": "user", "content": user_prompt}],
         "response_format": {"type": "json_object"},
-        "reasoning": {"effort": "low"},   # altrimenti il ragionamento consuma i token
+        "reasoning": {"enabled": False},   # altrimenti consuma i token e la risposta arriva vuota
     }
     while True:
         try:
@@ -575,12 +580,15 @@ def call_openrouter(model, system_prompt, user_prompt, temperature=0.4, max_toke
                 body.pop("reasoning")
                 continue
             kind = ModelGone if e.code == 404 or "not a valid model" in detail else RuntimeError
-            raise kind(f"HTTP {e.code}: {detail}")
+            if "free-models-per-day" in detail:
+                raise DailyLimit("finite le chiamate gratuite di OpenRouter per oggi")
+            raise kind("sovraccarico (HTTP 429)" if e.code == 429 else f"HTTP {e.code}: {detail[:160]}")
         if payload.get("error"):
             raise RuntimeError("errore del modello: " + str(payload["error"])[:300])
-        content = ((payload.get("choices") or [{}])[0].get("message") or {}).get("content")
+        choice = (payload.get("choices") or [{}])[0]
+        content = (choice.get("message") or {}).get("content")
         if not content:
-            raise RuntimeError("risposta vuota")
+            raise RuntimeError(f"risposta vuota, motivo: {choice.get('finish_reason')}")
         return content
 
 
@@ -588,28 +596,42 @@ def model_chain(first, shift=0):
     """Modelli da provare in ordine. `shift` fa partire ogni agente da un modello diverso."""
     pool = [m for m in dict.fromkeys([first] + FALLBACK_MODELS) if m not in _dead_models] or [first]
     k = shift % len(pool)
-    return (pool[k:] + pool[:k])[:4]
+    pool = pool[k:] + pool[:k]
+    # chi ha appena fallito va in fondo, senza perdere l'ordine degli altri
+    return sorted(pool, key=lambda m: time.monotonic() - _struggling.get(m, -1e9) < 300)
 
 
 def ask_json(models, system, user, valid, label):
-    """Prova i modelli in ordine finche' uno da' un JSON che supera `valid`."""
+    """Prova i modelli in ordine finche' uno da' un JSON che supera `valid`; poi, dopo una
+    pausa, riprova i primi: i modelli gratuiti sono spesso sovraccarichi solo per poco."""
     last = None
-    for i, model in enumerate(models):
-        try:
-            data = extract_json(call_openrouter(model, system, user, 0.3 if i == 0 else 0.1))
-            if valid(data):
-                return data, model
-            raise ValueError("JSON senza i campi richiesti")
-        except ModelGone as e:
-            _dead_models.add(model)
-            last = e
-            log(f"  {label}: {model} non e' piu' disponibile, passo al prossimo")
-        except Exception as e:
-            last = e
-            log(f"  {label}: {model} non ha dato una risposta valida ({e})")
-            if "tetto di" in str(e) or _remaining() < 5:
+    for round_no in range(2):
+        if round_no:
+            models = [m for m in models if m not in _dead_models][:3]
+            if not models or _remaining() < RETRY_PAUSE + 20:
                 break
-    raise RuntimeError(str(last))
+            log(f"  {label}: riprovo fra {RETRY_PAUSE} secondi")
+            time.sleep(RETRY_PAUSE)
+        for model in models:
+            if _remaining() < 5:
+                raise RuntimeError(f"tempo esaurito ({last})")
+            try:
+                data = extract_json(call_openrouter(model, system, user, 0.3))
+                if valid(data):
+                    _struggling.pop(model, None)
+                    return data, model
+                raise ValueError("risposta incompleta")
+            except DailyLimit:
+                raise
+            except ModelGone as e:
+                _dead_models.add(model)
+                last = e
+                log(f"  {label}: {model} non e' piu' disponibile, passo al prossimo")
+            except Exception as e:
+                _struggling[model] = time.monotonic()
+                last = e
+                log(f"  {label}: {model} non ha risposto bene ({e}), passo al prossimo")
+    raise RuntimeError(f"nessun modello disponibile ({last})")
 
 
 def _repair_json(s):
@@ -821,7 +843,8 @@ def run_analyst(agent, index, macro_summary, relevant, names, prices):
         "\n\nDai un voto a CIASCUN asset, usando il suo numero. Schema JSON:\n"
         '{"overall_sentiment":"risk-on|risk-off|mixed","comment":"1-2 frasi di sintesi",'
         '"assets":[{"id":1,"direction":"up|down|neutral","confidence":0-100,'
-        '"rationale":"motivo in massimo 20 parole"}]}'
+        '"rationale":"motivo in massimo 20 parole"},{"id":2,...}]}\n'
+        f"La lista assets deve avere {len(names)} elementi, con id da 1 a {len(names)}."
     )
     if agent["model"]:
         chain = model_chain(agent["model"])
@@ -830,7 +853,7 @@ def run_analyst(agent, index, macro_summary, relevant, names, prices):
         # indipendenti. Se hai scelto un modello a pagamento, lo usano tutti.
         first = config["default_model"]
         chain = model_chain(first, index if first.endswith(("/free", ":free")) else 0)
-    data, model = ask_json(chain, system, user, lambda d: bool(parse_votes(d, names)), agent["name"])
+    data, model = ask_json(chain, system, user, lambda d: len(parse_votes(d, names)) >= 0.8 * len(names), agent["name"])
     sentiment = data.get("overall_sentiment")
     return {
         "name": agent["name"], "model": model,
@@ -871,15 +894,15 @@ def _direction(score):
     return "up" if score > CONSENSUS_THRESHOLD else "down" if score < -CONSENSUS_THRESHOLD else "neutral"
 
 
-def aggregate(reports, names):
-    """Consenso per asset: media di (direzione x confidenza) su tutti gli agenti che hanno
-    votato. Neutrali e confidenze basse lo abbassano; 100% vuol dire tutti d'accordo e sicuri."""
+def aggregate(reports, names, panel=None):
+    """Consenso per asset: media di (direzione x confidenza) su tutto il panel. Neutrali,
+    voti mancanti e confidenze basse lo abbassano; 100% vuol dire tutti d'accordo e sicuri."""
+    panel = max(panel or 0, len(reports), 1)
     consensus = []
     for name in names:
         breakdown = [dict(rep["votes"][name], agent=rep["name"]) for rep in reports if name in rep["votes"]]
         sign = {"up": 1, "down": -1, "neutral": 0}
-        score = (sum(sign[b["direction"]] * b["confidence"] for b in breakdown) / (100 * len(breakdown))
-                 if breakdown else 0.0)
+        score = sum(sign[b["direction"]] * b["confidence"] for b in breakdown) / (100 * panel)
         count = lambda d: sum(b["direction"] == d for b in breakdown)
         consensus.append({
             "asset": name, "direction": _direction(score), "confidence": int(round(abs(score) * 100)),
@@ -1042,7 +1065,7 @@ def _analyse():
         # i risultati precedenti restano visibili, ma lo stato dice chiaramente che e' fallita
         raise RuntimeError("Nessun agente ha risposto: guarda il log del motore per il motivo.")
 
-    consensus = aggregate(reports, names)
+    consensus = aggregate(reports, names, len(agents))
     changes = find_changes(state["consensus"], consensus)
     ts = now_iso()
     failed = len(agents) - len(reports)
@@ -1056,9 +1079,13 @@ def _analyse():
         "assets": [{k: c[k] for k in ("asset", "direction", "confidence")} for c in consensus],
     }, 500)
     # Conta solo la prima analisi del giorno: ripeterla non deve gonfiare la pagella.
+    # Se pero' era parziale (agenti senza risposta), la sostituisce la prima completa.
     record = _prices.make_predictions(consensus, prices, ts)
     if record["items"]:
-        store.hash_set("predictions", today(), record, only_new=True)
+        full = lambda r: all(len(it["agents"]) >= len(agents) for it in r["items"])
+        old = store.hash_all("predictions").get(today())
+        if old is None or (full(record) and not full(old)):
+            store.hash_set("predictions", today(), record)
     notify(changes)
     log("Analisi completata.")
 

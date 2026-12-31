@@ -39,6 +39,7 @@ class Base(unittest.TestCase):
         for m in MODULES:
             sys.modules.pop(m, None)
         self.core = importlib.import_module("_core")
+        self.core.RETRY_PAUSE = 0
 
     def tomorrow(self, days=1):
         self.net.now += days * DAY
@@ -70,6 +71,36 @@ class Pipeline(Base):
         self.assertEqual(self.core.state["status"], "ok")
         self.assertEqual(self.net.models.count("main:free"), 1)
         self.assertEqual({r["model"] for r in self.core.state["agent_reports"]}, {"a:free", "b:free", "c:free"})
+
+    def test_modelli_sovraccarichi_vengono_riprovati(self):
+        self.net.busy = {m: 4 for m in ("main:free", "a:free", "b:free", "c:free")}
+        self.core.do_run()
+        self.assertEqual((self.core.state["status"], len(self.core.state["agent_reports"])), ("ok", 3))
+
+    def test_limite_giornaliero_di_openrouter_ferma_subito(self):
+        with mock.patch.object(self.core, "_post_llm", side_effect=self.core.DailyLimit("finite")) as post:
+            self.core.do_run()
+        self.assertEqual(post.call_count, 4)
+        self.assertEqual(self.core.state["status"], "error")
+
+    def test_risposta_parziale_scartata(self):
+        self.net.partial = {"main:free", "b:free"}
+        self.core.do_run()
+        self.assertEqual({len(r["votes"]) for r in self.core.state["agent_reports"]}, {15})
+
+    def test_analisi_completa_sostituisce_quella_parziale(self):
+        real = self.core.run_analyst
+        def broken(agent, i, *a):
+            if i:
+                raise RuntimeError("giu'")
+            return real(agent, i, *a)
+        votes = lambda: {len(it["agents"]) for r in self.core.store.hash_all("predictions").values() for it in r["items"]}
+        with mock.patch.object(self.core, "run_analyst", broken):
+            self.core.do_run()
+        self.assertEqual(votes(), {1})
+        self.assertEqual(self.core.state["consensus"][0]["confidence"], 20)
+        self.core.do_run()
+        self.assertEqual(votes(), {3})
 
     def test_modello_senza_response_format(self):
         self.net.no_json = {"main:free", "a:free", "b:free"}
