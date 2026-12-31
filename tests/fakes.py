@@ -15,6 +15,8 @@ class FakeNet:
     def __init__(self):
         self.now = time.time()
         self.dead = set()          # modelli ritirati
+        self.busy = {}             # modello -> quanti 429 dare prima di rispondere
+        self.partial = set()       # modelli che votano un solo asset
         self.no_json = set()       # modelli che rifiutano response_format
         self.models = []           # modelli chiamati, in ordine
         self.prompts = []
@@ -66,6 +68,9 @@ class FakeNet:
         fail = lambda code, msg: urllib.error.HTTPError(req.full_url, code, msg, {}, io.BytesIO(msg.encode()))
         if model in self.dead:
             raise fail(404, "No endpoints found for " + model)
+        if self.busy.get(model, 0) > 0:
+            self.busy[model] -= 1
+            raise fail(429, "Provider returned error")
         if model in self.no_json and "response_format" in body:
             raise fail(400, "response_format not supported")
         if self.answer:
@@ -75,6 +80,8 @@ class FakeNet:
                                "relevant": [{"id": 1, "why": "tassi", "impact": "high"}, {"id": 999}]})
         else:
             ids = re.findall(r"^(\d+)\. ", prompt, re.M)
+            if model in self.partial:
+                ids = ids[:1]
             text = json.dumps({"overall_sentiment": "risk-on", "comment": "Sintesi", "assets": [
                 {"id": int(i), "direction": self.direction, "confidence": 60, "rationale": "motivo"} for i in ids]})
         return self._reply({"choices": [{"message": {"content": text}}]})
